@@ -80,16 +80,70 @@
 </main>
 
 <script>
-// Namunaviy ma'lumot. Keyinchalik Google Sheets'dan o'qiladi.
-const phones = [
-  { brand: "Apple", model: "iPhone 13", storage: "128GB", condition: "Ishlatilgan", price: 430, battery: 92, shop: "Namuna do'kon 1", address: "Malika bozori, 1-qator (namuna)", phone: "+998 90 000 00 01", updated: "2026-12-25" },
-  { brand: "Apple", model: "iPhone 13", storage: "256GB", condition: "Yangi", price: 620, battery: null, shop: "Namuna do'kon 2", address: "Malika bozori, 3-qator (namuna)", phone: "+998 90 000 00 02", updated: "2026-12-24" },
-  { brand: "Apple", model: "iPhone 14", storage: "128GB", condition: "Ishlatilgan", price: 520, battery: 88, shop: "Namuna do'kon 3", address: "Malika bozori, 2-qator (namuna)", phone: "+998 90 000 00 03", updated: "2026-12-25" },
-  { brand: "Apple", model: "iPhone 15", storage: "256GB", condition: "Ishlatilgan", price: 680, battery: 96, shop: "Namuna do'kon 1", address: "Malika bozori, 1-qator (namuna)", phone: "+998 90 000 00 01", updated: "2026-12-25" },
-  { brand: "Samsung", model: "Galaxy S23", storage: "256GB", condition: "Yangi", price: 560, battery: null, shop: "Namuna do'kon 4", address: "Malika bozori, 5-qator (namuna)", phone: "+998 90 000 00 04", updated: "2026-12-23" },
-  { brand: "Samsung", model: "Galaxy A54", storage: "128GB", condition: "Yangi", price: 340, battery: null, shop: "Namuna do'kon 2", address: "Malika bozori, 3-qator (namuna)", phone: "+998 90 000 00 02", updated: "2026-12-25" },
-  { brand: "Xiaomi", model: "Redmi Note 13", storage: "128GB", condition: "Yangi", price: 220, battery: null, shop: "Namuna do'kon 3", address: "Malika bozori, 2-qator (namuna)", phone: "+998 90 000 00 03", updated: "2026-12-22" }
-];
+// Ma'lumot Google Sheets'dan yuklanadi. Jadval "Anyone with the link - Viewer" bo'lishi kerak.
+const SHEET_ID = "1lxVBqGekB8VztxoDhpGOgW5148vziHFs_xgpntoe0UM";
+const RESPONSES_TAB = "Shaklga javoblar (1)";
+const SHOPS_TAB = "Dokonlar";
+
+let phones = [];
+
+function parseGviz(text) {
+  const json = JSON.parse(text.substring(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  const cols = json.table.cols.map(c => (c.label || "").trim());
+  return json.table.rows.map(r => {
+    const o = {};
+    cols.forEach((c, i) => {
+      const cell = r.c[i];
+      o[c] = cell ? (cell.f ?? cell.v ?? "") : "";
+    });
+    return o;
+  });
+}
+
+async function fetchTab(name) {
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(name)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Jadval o'qilmadi");
+  return parseGviz(await res.text());
+}
+
+// Ustun nomi boshida berilgan so'z bilan topiladi (probellar farqini hisobga olmaydi)
+function pick(row, prefix) {
+  const key = Object.keys(row).find(k => k.trim().toLowerCase().startsWith(prefix.toLowerCase()));
+  return key ? row[key] : "";
+}
+
+function normBrand(b) {
+  const s = String(b).trim().toLowerCase();
+  if (s === "iphone" || s === "apple") return "Apple";
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+}
+
+async function loadData() {
+  const [responses, shops] = await Promise.all([fetchTab(RESPONSES_TAB), fetchTab(SHOPS_TAB)]);
+
+  const shopById = {};
+  shops.forEach(s => { shopById[String(pick(s, "id")).trim()] = s; });
+
+  phones = responses
+    .filter(r => shopById[String(pick(r, "dokon")).trim()])
+    .map(r => {
+      const shop = shopById[String(pick(r, "dokon")).trim()];
+      const battery = pick(r, "batareya");
+      return {
+        brand: normBrand(pick(r, "brend")),
+        model: String(pick(r, "Model")).trim(),
+        storage: String(pick(r, "Xotira")).trim() + (pick(r, "Xotira") ? "GB" : ""),
+        condition: String(pick(r, "Telefon holati")).trim(),
+        price: Number(pick(r, "Narx")),
+        battery: battery === "" ? null : Number(battery),
+        shop: String(pick(shop, "Nom")).trim() || "Noma'lum do'kon",
+        address: String(pick(shop, "Manzil")).trim(),
+        phone: String(pick(shop, "Telefon")).trim(),
+        updated: String(pick(r, "Vaqt belgisi")).trim()
+      };
+    });
+}
 
 const BATTERY_RANGES = [
   { id: "all", label: "Hammasi", min: 0, max: 100 },
@@ -108,7 +162,14 @@ function fillSelect(id, values, allLabel) {
     values.map(v => `<option value="${v}">${v}</option>`).join("");
 }
 
-function init() {
+async function init() {
+  try {
+    await loadData();
+  } catch (e) {
+    document.getElementById("results").innerHTML =
+      '<div class="empty">Ma\'lumotni yuklab bo\'lmadi. Jadval havolasi ochiq ekanini tekshiring.</div>';
+    return;
+  }
   fillSelect("brand", uniq(phones.map(p => p.brand)), "Hammasi");
   fillSelect("storage", uniq(phones.map(p => p.storage)), "Hammasi");
   fillSelect("condition", uniq(phones.map(p => p.condition)), "Hammasi");
