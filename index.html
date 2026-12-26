@@ -242,6 +242,14 @@ function mapLink(address) {
   return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(address);
 }
 
+// "dd/mm/yyyy hh:mm:ss" ko'rinishidagi sana 7 kundan eski bo'lsa, true qaytaradi
+function isStale(updated) {
+  const m = String(updated).match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!m) return false;
+  const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return Date.now() - d.getTime() > 7 * 24 * 3600 * 1000;
+}
+
 function render() {
   const list = getFiltered();
   document.getElementById("count").textContent = `Topildi: ${list.length} ta telefon`;
@@ -259,8 +267,9 @@ function render() {
       <div class="meta">Holat: ${p.condition}${p.battery !== null ? " · Batareya: " + p.battery + "%" : ""}</div>
       <div class="meta">Do'kon: ${p.shop}</div>
       <div class="meta">Manzil: ${p.address} · <a href="${mapLink(p.address)}" target="_blank">Xaritada ko'rish</a></div>
-      <div class="meta">Tel: <a href="tel:${p.phone.replace(/\s/g, "")}">${p.phone}</a></div>
+      <div class="meta">Tel: <a href="tel:${p.phone.replace(/\s/g, "")}">${p.phone}</a> · <a href="https://t.me/+${p.phone.replace(/\D/g, "")}" target="_blank">Telegramda yozish</a></div>
       <div class="meta">Yangilangan: ${p.updated}</div>
+      ${isStale(p.updated) ? '<div class="meta" style="color:#b45309;font-weight:600;">⚠ Ehtimol eskirgan (7 kundan eski e\'lon)</div>' : ""}
     </div>`).join("");
 }
 
